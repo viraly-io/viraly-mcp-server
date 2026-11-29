@@ -131,7 +131,7 @@
     "name": "create_pinterest_board",
     "module": "channels",
     "risk": "AlwaysAsk",
-    "scope": "channels:write",
+    "scope": "posts:publish",
     "description": "Creates a board on a Pinterest channel's account, as the composer's board picker does when the member types a new name, and stores it with the channel's boards; the result's board is the row list_pinterest_boards returns, so its id goes straight to boardId on create_draft or schedule_post. The board is public on Pinterest (the picker makes public boards too; Viraly's Pinterest sign-in does not ask for secret boards), and Viraly cannot delete it again: that is done on Pinterest. A name the channel already has a board for (case aside) is refused with that board's id, so use it instead; a channel that is not Pinterest, not connected, or whose sign-in did not grant boards:write is refused. In Copilot the member confirms every time on a card naming the channel and the board; over MCP no card is shown, so confirm with the person first.",
     "undoable": false
   },
