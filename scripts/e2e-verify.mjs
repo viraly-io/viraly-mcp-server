@@ -16,9 +16,11 @@
  * `Authorization` is silently dropped: /health and the discovery document stay
  * green, the 401 challenge still looks right, and every authenticated tool call
  * fails. `tools/list` is the decisive probe: the list is the API's registry for
- * the token, so the fake token reaches the API, which refuses it, and the 401's
- * challenge says error="invalid_token" (MCP-18). A stripped header gets
- * error="invalid_request" instead. No valid token required.
+ * the token, so the fake token reaches the API, which refuses it: 401 with
+ * error="invalid_token" and the JSON-RPC error "Access token rejected by Viraly
+ * API" (MCP-18). A stripped header gets error="invalid_request"; one that arrives
+ * altered is refused by the bearer middleware without that message. No valid
+ * token required.
  */
 
 const base = (process.argv[2] || 'https://mcp.beta.viraly.io').replace(/\/+$/, '');
@@ -173,14 +175,21 @@ section('5. GET /mcp must NOT open an SSE stream');
 }
 
 // 6. THE CRITICAL ONE: Authorization survives the edge
-// The probe token is not real. Since MCP-18 the server answers a token the API refuses with 401 and the challenge
-// error="invalid_token" (behind the Function URL it arrives as x-amzn-remapped-www-authenticate). A stripped header
-// gets the other 401, error="invalid_request" "Missing Authorization header". So the 401's error tells the two apart:
-// invalid_token means the header reached the Lambda and the API was asked.
-function challengeError(res) {
-  const challenge = `${res.headers.get('x-amzn-remapped-www-authenticate') || ''} ${res.headers.get('www-authenticate') || ''}`;
-  return /error="([^"]+)"/.exec(challenge)?.[1] ?? null;
+// The probe token is not real. Since MCP-18 a token the API refuses gets 401, the challenge error="invalid_token"
+// with the description "The access token was revoked or has expired" (behind the Function URL it arrives as
+// x-amzn-remapped-www-authenticate), and the JSON-RPC error "Access token rejected by Viraly API". Only that answer
+// means the header reached the Lambda unchanged and the API was asked: the bearer middleware also says invalid_token,
+// without asking the API, for a header that arrives altered (another scheme, an empty or malformed token), and a
+// stripped header gets error="invalid_request" "Missing Authorization header".
+function challenge(res) {
+  // The Lambda's own challenge is the remapped one; CloudFront adds a plain www-authenticate without an error.
+  const text = res.headers.get('x-amzn-remapped-www-authenticate') || res.headers.get('www-authenticate') || '';
+  return {
+    error: /error="([^"]+)"/.exec(text)?.[1] ?? null,
+    description: /error_description="([^"]+)"/.exec(text)?.[1] ?? null,
+  };
 }
+const API_REFUSED = 'Access token rejected by Viraly API';
 section('6. Authorization header reaches the origin (CloudFront forwarding)');
 {
   const { res, json } = await req('/mcp', {
@@ -189,15 +198,15 @@ section('6. Authorization header reaches the origin (CloudFront forwarding)');
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   });
 
-  const error = challengeError(res);
-  check(
-    'Authorization forwarded to origin',
-    res.status === 401 && error === 'invalid_token',
-    res.status === 401 && error !== 'invalid_token'
-      ? `got 401 ${error}: the edge STRIPPED the header (check the origin request policy)`
-      : `status ${res.status}, challenge error ${error}`,
-  );
-  check('the refused probe token lists no tools', (json?.result?.tools ?? []).length === 0, `got ${(json?.result?.tools ?? []).length}`);
+  const { error, description } = challenge(res);
+  const refusedByApi = res.status === 401 && error === 'invalid_token' && json?.error?.message === API_REFUSED;
+  let detail = `status ${res.status}, challenge error ${error}, "${description ?? ''}", "${json?.error?.message ?? ''}"`;
+  if (error === 'invalid_request') {
+    detail = `got 401 invalid_request: the edge STRIPPED the header (check the origin request policy)`;
+  } else if (error === 'invalid_token' && !refusedByApi) {
+    detail = `${detail}: the header arrived altered and the server refused it without asking the API`;
+  }
+  check('Authorization forwarded to origin (the API refused the probe token)', refusedByApi, refusedByApi ? description : detail);
   check('response is JSON, not SSE', (res.headers.get('content-type') || '').includes('application/json'));
 }
 
@@ -235,7 +244,11 @@ section('8. Authenticated tool call reaches the upstream API');
   });
   const text = JSON.stringify(json ?? '');
   // MCP-18: a token the API refuses answers 401 with the challenge, so the host signs in again.
-  check('status 401 with error="invalid_token" (the host is told to sign in again)', res.status === 401 && challengeError(res) === 'invalid_token', `got ${res.status} ${challengeError(res)}`);
+  check(
+    'status 401 with error="invalid_token" (the host is told to sign in again)',
+    res.status === 401 && challenge(res).error === 'invalid_token',
+    `got ${res.status} ${challenge(res).error}`,
+  );
   // The probe token is not real, so the upstream must reject it. Seeing that
   // rejection surface as a tool error proves the whole chain worked: edge ->
   // Lambda -> upstream API -> mapped error text.
