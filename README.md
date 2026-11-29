@@ -303,10 +303,10 @@ When your assistant connects, it asks for a set of scopes. You can grant a subse
 |---|---|
 | `posts:read` | List and read posts, drafts, the calendar and post previews |
 | `posts:write` | Create and edit drafts and posts, move and cancel them, comments, AI generation |
-| `posts:publish` | Scheduling and publishing posts. Offered to new connections; the tools that publish still ask `posts:write` today (each tool's scope is in the catalog above) |
+| `posts:publish` | Scheduling, queueing and publishing posts, and changing or removing a post that is scheduled or published. Includes `posts:write`. The tools that publish ask it (each tool's scope is in the catalog above) |
 | `channels:read` | List channels and their details |
-| `channels:write` | Disconnect channels, trigger an analytics sync |
-| `analytics:read` | Post and channel analytics, insights, CSV export |
+| `channels:write` | Disconnect channels |
+| `analytics:read` | Post and channel analytics, insights, CSV export, trigger an analytics sync |
 | `media:read` | List and read the media library |
 | `media:write` | Upload and change media, alt text |
 | `social_sets:read` | List social sets |
@@ -319,17 +319,17 @@ When your assistant connects, it asks for a set of scopes. You can grant a subse
 | `ideas:write` | Create, change and move ideas |
 | `feeds:read` | List feeds and their items |
 | `feeds:write` | Subscribe to and unsubscribe from feeds |
-| `biolinks:read` | List and read bio pages |
-| `biolinks:write` | Create and change bio pages and their blocks |
-| `url_shortener:read` | List short links and their statistics |
-| `url_shortener:write` | Create and delete short links |
+| `bio:read` | List and read bio pages |
+| `bio:write` | Create and change bio pages and their blocks |
+| `links:read` | List short links and their statistics |
+| `links:write` | Create and delete short links |
 | `subscribers:read` | Read bio page subscribers, one page at a time |
 | `subscribers:export` | Export bio page subscribers in bulk |
 | `comment_rules:read` | List comment rules |
 | `comment_rules:write` | Create, change and delete comment rules |
 | `workspace:read` | Workspace name, plan and status |
 
-These are the API's own scopes (`scopes_supported` at `https://api.viraly.io/.well-known/oauth-authorization-server`); `scripts/e2e-verify.mjs` checks that this server advertises the same list.
+These are the API's own scopes (`scopes_supported` at `https://api.viraly.io/.well-known/oauth-authorization-server`); `scripts/e2e-verify.mjs` checks that this server advertises the same list. Connections made before the API answered catalog names may show the older names `biolinks:*` and `url_shortener:*` for `bio:*` and `links:*`; both work.
 
 Revoke at any time from **Settings → Connected Apps** in the Viraly SPA.
 
