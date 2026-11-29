@@ -314,7 +314,9 @@ function timingSafeStringEquals(a: string, b: string): boolean {
 /**
  * Scopes the resource is willing to accept: the API's `ApiPermissions.All`
  * (Viraly.Infrastructure.Constants), which its discovery publishes as
- * `scopes_supported`. scripts/e2e-verify.mjs compares the two (close audit MCP-13).
+ * `scopes_supported`, in catalog names (viraly-api CB01-04: bio:* and links:*;
+ * the API still accepts the old names biolinks:* and url_shortener:*).
+ * scripts/e2e-verify.mjs compares the two (close audit MCP-13).
  */
 const VIRALY_SCOPES = [
   'posts:read',
@@ -322,8 +324,8 @@ const VIRALY_SCOPES = [
   'channels:read',
   'channels:write',
   'analytics:read',
-  'biolinks:read',
-  'biolinks:write',
+  'bio:read',
+  'bio:write',
   'media:read',
   'media:write',
   'social_sets:read',
@@ -336,8 +338,8 @@ const VIRALY_SCOPES = [
   'ideas:write',
   'feeds:read',
   'feeds:write',
-  'url_shortener:read',
-  'url_shortener:write',
+  'links:read',
+  'links:write',
   'subscribers:read',
   'subscribers:export',
   'workspace:read',

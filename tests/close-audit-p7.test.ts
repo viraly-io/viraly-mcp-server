@@ -191,5 +191,9 @@ describe('close audit P7 (MCP-10, MCP-13, MCP-18)', () => {
     });
     expect(scopes).toHaveLength(27);
     expect(scopes).toEqual(expect.arrayContaining(['posts:publish', 'subscribers:export', 'comment_rules:read', 'comment_rules:write']));
+    // Catalog names, as the API's discovery answers them (viraly-api CB01-04); the old names are not advertised.
+    expect(scopes).toEqual(expect.arrayContaining(['bio:read', 'bio:write', 'links:read', 'links:write']));
+    expect(scopes).not.toEqual(expect.arrayContaining(['biolinks:read']));
+    expect(scopes).not.toEqual(expect.arrayContaining(['url_shortener:read']));
   });
 });
