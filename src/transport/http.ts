@@ -344,6 +344,7 @@ const VIRALY_SCOPES = [
   'subscribers:export',
   'workspace:read',
   'posts:publish',
-  'comment_rules:read',
-  'comment_rules:write',
+  // comment_rules:read and comment_rules:write are not advertised while comment rules are off (viraly-api owner
+  // decision D57, 2026-11-29): the API's discovery leaves them out too, and its tool list has no comment rule tool.
+  // A token that holds them keeps them. Add them back with the launch.
 ];
