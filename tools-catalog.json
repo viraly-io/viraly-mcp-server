@@ -72,14 +72,6 @@
     "undoable": true
   },
   {
-    "name": "create_comment_rule",
-    "module": "inbox",
-    "risk": "AlwaysAsk",
-    "scope": "comment_rules:write",
-    "description": "Creates a comment rule on a post of the active social set: when a new comment matches the conditions, the inbox replies publicly, sends a DM to the commenter, or hides the comment, with fixed texts or an optional model step; exclusions say which comments it leaves alone. Replies go out without anyone pressing a button: in Copilot the member confirms every time; over MCP no card is shown, so confirm with the person first. Needs the Influencer plan or higher and a platform whose inbox can reply (the post's channel must have its inbox switched on for comments to arrive).",
-    "undoable": false
-  },
-  {
     "name": "create_draft",
     "module": "posts",
     "risk": "ReversibleWrite",
@@ -165,14 +157,6 @@
     "risk": "AlwaysAsk",
     "scope": "categories:write",
     "description": "Deletes a post category of the workspace; posts and ideas that had it lose it (they are not deleted). The result counts them. There is no undo. In Copilot the member confirms every time. Over MCP no card is shown, so confirm with the person first.",
-    "undoable": false
-  },
-  {
-    "name": "delete_comment_rule",
-    "module": "inbox",
-    "risk": "AlwaysAsk",
-    "scope": "comment_rules:write",
-    "description": "Deletes a comment rule of the active social set, as the comment rules endpoint's DELETE does: the rule acts on no new comment, and every row of its activity (what get_comment_rule_activity shows for it) is deleted with it; the card and the result count those rows. Replies it already sent stay on the network. Irreversible: in Copilot the member confirms every time; over MCP no card is shown, so confirm with the person first. To stop a rule for a while and keep its activity, use pause_comment_rule.",
     "undoable": false
   },
   {
@@ -392,14 +376,6 @@
     "undoable": false
   },
   {
-    "name": "get_comment_rule_activity",
-    "module": "inbox",
-    "risk": "Read",
-    "scope": "comment_rules:read",
-    "description": "What a comment rule, or a post's rules, did: totals by status and skip reason, and the recent replies, DMs and hides, newest first, with the text we sent (its first 200 characters). Commenters' own text is not included. A deleted rule's activity is gone with it.",
-    "undoable": false
-  },
-  {
     "name": "get_custom_domain",
     "module": "bio_links",
     "risk": "Read",
@@ -592,14 +568,6 @@
     "undoable": false
   },
   {
-    "name": "list_comment_rules",
-    "module": "inbox",
-    "risk": "Read",
-    "scope": "comment_rules:read",
-    "description": "The comment rules of the active social set, or of one post, newest first: id, post (and whether that post was deleted), what triggers them, what they do, the exclusions, delays and cap, status and what they did in the last 30 days. total counts the rules returned (at most limit), not every rule of the set. With a status filter only the newest limit x 2 rules are looked at, as the comment rules endpoint does, so an older rule in that status can be missing.",
-    "undoable": false
-  },
-  {
     "name": "list_evergreen_schedules",
     "module": "evergreen",
     "risk": "Read",
@@ -757,14 +725,6 @@
     "risk": "ReversibleWrite",
     "scope": "posts:publish",
     "description": "Puts a draft or scheduled post into its channel's next empty posting slot from now; it then publishes by itself at that time. On a channel without posting slots a draft stays a draft and the result says so, and a scheduled post is refused, so it keeps its time. Refused for a post waiting for approval, publishing, published or failed. Undo puts it back as it was while its old time has not passed; over MCP there is no card and no undo.",
-    "undoable": true
-  },
-  {
-    "name": "pause_comment_rule",
-    "module": "inbox",
-    "risk": "ReversibleWrite",
-    "scope": "comment_rules:write",
-    "description": "Pauses a comment rule, or every rule of a post, so it sends no more replies or DMs and hides no more comments; or resumes them. Ended rules are left as they are. The result lists each rule's status before and after (rules[].from and to). In Copilot undo puts each rule back in its earlier status (a rule paused again gets the default reason, not its old one); over MCP there is no card and no undo, so resume or pause again by hand.",
     "undoable": true
   },
   {

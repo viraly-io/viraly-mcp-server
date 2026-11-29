@@ -77,7 +77,7 @@ Any MCP-compliant client over Streamable HTTP works. Point it at `https://mcp.vi
 The list below is generated from the API's registry by `npm run readme`; do not edit it by hand. Risk classes: a read runs at once; a reversible write is logged with Undo; an always-ask action needs the member's confirmation in the Viraly app; through MCP there is no card, so the host's own confirmation applies, and it runs under the OAuth token's scopes.
 
 <!-- tools:start -->
-127 tools in the registry, catalog last changed 2026-11-29.
+122 tools in the registry, catalog last changed 2026-11-29.
 
 #### workspace
 
@@ -204,16 +204,6 @@ The list below is generated from the API's registry by `npm run readme`; do not 
 | `get_image_generation` | The state of an image generation started by generate_image when it returned a job: Pending, Running, Succeeded with the mediaId of the image in the media library, or Failed with the reason. It waits up to 40 seconds for the generation unless wait is false. Nothing is charged for a failed one. | `media:read` | read |  |
 | `rewrite_for_channel` | Rewrites a caption for another platform's style with the composer's Rephrase, then checks it against that platform's standard caption limit (Bluesky 300, X 280, Threads and Mastodon 500, Pinterest 800, Google Business 1500, Instagram and TikTok videos 2200, LinkedIn 3000, Facebook and YouTube 5000), or the limit given, and shortens up to twice when it is over; fitsLimit says whether it fits. X is measured as X and validate_post measure it, every link 23 and most emoji 2 (weightedLength). That is up to three model calls (the rewrite and two shortenings). Returns text only. Over MCP the three model calls take one permit of the workspace's AI budget. | `posts:write` | read |  |
 
-#### inbox
-
-| Tool | What it does | Scope | Risk | Undo |
-|---|---|---|---|---|
-| `create_comment_rule` | Creates a comment rule on a post of the active social set: when a new comment matches the conditions, the inbox replies publicly, sends a DM to the commenter, or hides the comment, with fixed texts or an optional model step; exclusions say which comments it leaves alone. Replies go out without anyone pressing a button: in Copilot the member confirms every time; over MCP no card is shown, so confirm with the person first. Needs the Influencer plan or higher and a platform whose inbox can reply (the post's channel must have its inbox switched on for comments to arrive). | `comment_rules:write` | always ask |  |
-| `delete_comment_rule` | Deletes a comment rule of the active social set, as the comment rules endpoint's DELETE does: the rule acts on no new comment, and every row of its activity (what get_comment_rule_activity shows for it) is deleted with it; the card and the result count those rows. Replies it already sent stay on the network. Irreversible: in Copilot the member confirms every time; over MCP no card is shown, so confirm with the person first. To stop a rule for a while and keep its activity, use pause_comment_rule. | `comment_rules:write` | always ask |  |
-| `get_comment_rule_activity` | What a comment rule, or a post's rules, did: totals by status and skip reason, and the recent replies, DMs and hides, newest first, with the text we sent (its first 200 characters). Commenters' own text is not included. A deleted rule's activity is gone with it. | `comment_rules:read` | read |  |
-| `list_comment_rules` | The comment rules of the active social set, or of one post, newest first: id, post (and whether that post was deleted), what triggers them, what they do, the exclusions, delays and cap, status and what they did in the last 30 days. total counts the rules returned (at most limit), not every rule of the set. With a status filter only the newest limit x 2 rules are looked at, as the comment rules endpoint does, so an older rule in that status can be missing. | `comment_rules:read` | read |  |
-| `pause_comment_rule` | Pauses a comment rule, or every rule of a post, so it sends no more replies or DMs and hides no more comments; or resumes them. Ended rules are left as they are. The result lists each rule's status before and after (rules[].from and to). In Copilot undo puts each rule back in its earlier status (a rule paused again gets the default reason, not its old one); over MCP there is no card and no undo, so resume or pause again by hand. | `comment_rules:write` | reversible write | yes |
-
 #### bio_links
 
 | Tool | What it does | Scope | Risk | Undo |
@@ -322,11 +312,9 @@ When your assistant connects, it asks for a set of scopes. You can grant a subse
 | `links:write` | Create and delete short links |
 | `subscribers:read` | Read bio page subscribers, one page at a time |
 | `subscribers:export` | Export bio page subscribers in bulk |
-| `comment_rules:read` | List comment rules |
-| `comment_rules:write` | Create, change and delete comment rules |
 | `workspace:read` | Workspace name, plan and status |
 
-These are the API's own scopes (`scopes_supported` at `https://api.viraly.io/.well-known/oauth-authorization-server`); `scripts/e2e-verify.mjs` checks that this server advertises the same list. Connections made before the API answered catalog names may show the older names `biolinks:*` and `url_shortener:*` for `bio:*` and `links:*`; both work.
+These are the API's own scopes (`scopes_supported` at `https://api.viraly.io/.well-known/oauth-authorization-server`); `scripts/e2e-verify.mjs` checks that this server advertises the same list. Connections made before the API answered catalog names may show the older names `biolinks:*` and `url_shortener:*` for `bio:*` and `links:*`; both work. Comment rules are not launched yet, so neither the comment rules tools nor the `comment_rules:read` and `comment_rules:write` scopes are offered; a connection that already holds those scopes keeps them.
 
 Revoke at any time from **Settings → Connected Apps** in the Viraly SPA.
 
