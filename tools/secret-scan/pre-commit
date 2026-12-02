@@ -1,0 +1,12 @@
+#!/bin/sh
+# Secret scan of the staged changes before each commit (secrets migration P9; see CLAUDE.md "Secret scanning").
+# Opt-in per clone. Install from the repository root:
+#   ln -sf "$(git rev-parse --show-toplevel)/tools/secret-scan/pre-commit" "$(git rev-parse --git-path hooks)/pre-commit"
+# Needs gitleaks 8.30 or later on PATH (brew install gitleaks). Same rules as the PR check (.gitleaks.toml).
+set -eu
+root=$(git rev-parse --show-toplevel)
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "secret-scan: gitleaks is not on PATH (brew install gitleaks). Commit refused; skip once with --no-verify." >&2
+  exit 1
+fi
+exec gitleaks git "$root" --pre-commit --staged --config "$root/.gitleaks.toml" --redact --verbose --no-banner --exit-code 1

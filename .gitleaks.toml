@@ -1,0 +1,52 @@
+# Secret scanner configuration (secrets migration P9; see CLAUDE.md "Secret scanning").
+# Used by .github/workflows/secret-scan.yml on every pull request and by tools/secret-scan/pre-commit.
+# Same file in every Viraly repository. It holds no secret value.
+#
+# gitleaks' default rules apply. The allowlists below cover only what the secrets audit names as public or not
+# secret (work/secrets-audit-2026-11-30/SECRETS_AUDIT.md 3.9 and gate G01 decision C3), each with its reason.
+# Every entry matches the shape or the variable name, never a stored value. Cognito pool and client ids, also
+# public by design, trigger no rule and need no entry.
+#
+# A false positive anywhere else: add the comment `gitleaks:allow` at the end of that line, with a reason the
+# reviewer can check. Do not widen this file without a reason that names where the value is public.
+
+title = "Viraly secret scan"
+
+[extend]
+useDefault = true
+
+# No default rule matches a DSN today; the entry keeps a future rule from failing it (decision C3).
+[[allowlists]]
+description = "Sentry DSN: a write-only ingestion key, not a secret (gate G01 decision C3); in the SPA bundle and the API and Hangfire appsettings.Production.json"
+regexTarget = "match"
+regexes = [
+  '''https://[0-9a-f]{32}@(?:o[0-9]+\.)?(?:ingest\.)?(?:[a-z]{2}\.)?sentry\.io/[0-9]+''',
+]
+
+[[allowlists]]
+description = "Mapbox public token (pk.) in the SPA browser bundle (audit 3.9; restrict by URL at Mapbox). A secret sk. token still fails"
+targetRules = ["generic-api-key", "mapbox-api-token"]
+regexTarget = "line"
+regexes = ['''(?:^|\n)VITE_MAPBOX_ACCESS_TOKEN=pk\.''']
+
+[[allowlists]]
+description = "Dropbox app key (the public OAuth client id of the Chooser) in the SPA browser bundle (audit 3.9). The app secret is not allowlisted"
+targetRules = ["dropbox-api-token", "generic-api-key"]
+regexTarget = "line"
+regexes = ['''(?:^|\n)VITE_DROPBOX_APP_KEY=''']
+
+[[allowlists]]
+description = "Google Maps and Picker browser key in the SPA bundle (audit 3.9; restrict by HTTP referrer at Google)"
+condition = "AND"
+targetRules = ["gcp-api-key", "generic-api-key"]
+paths = ['''(?:^|/)src/services/api-partners/google-api\.ts$''']
+regexTarget = "line"
+regexes = ['''(?:^|\n)\s*apiKey:''']
+
+[[allowlists]]
+description = "Unsplash access key (the public client id; the Unsplash secret key is not allowlisted) in the SPA bundle (audit 3.9)"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''(?:^|/)src/services/api/unsplash-service\.ts$''']
+regexTarget = "line"
+regexes = ['''UNSPLASH_ACCESS_KEY''']
