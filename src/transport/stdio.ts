@@ -1,3 +1,5 @@
+import type { Readable, Writable } from 'node:stream';
+
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { Logger } from 'pino';
@@ -20,7 +22,10 @@ import { registerAllTools } from '../tools/registry.js';
  * management, no SSE, just JSON-RPC messages over stdio. Use HTTP for
  * any hosted deployment.
  */
-export async function startStdioTransport(logger: Logger): Promise<void> {
+export async function startStdioTransport(
+  logger: Logger,
+  streams: { stdin?: Readable; stdout?: Writable } = {},
+): Promise<void> {
   const accessToken = process.env.VIRALY_ACCESS_TOKEN;
   if (!accessToken) {
     logger.error(
@@ -40,11 +45,22 @@ export async function startStdioTransport(logger: Logger): Promise<void> {
     version: '0.2.0',
   });
 
-  const transport = new StdioServerTransport();
+  const transport = new StdioServerTransport(streams.stdin, streams.stdout);
 
-  await runWithTokenContext({ accessToken: accessToken.trim() }, async () => {
+  const context = { accessToken: accessToken.trim() };
+  await runWithTokenContext(context, async () => {
     registerAllTools(server);
     await server.connect(transport);
-    logger.info('Viraly MCP server (stdio) ready');
   });
+
+  // The SDK hands each message to the server from a stdin 'data' listener, and a listener does not keep the async
+  // context it was added in, so the context around connect() does not reach a tools/list or tools/call. Every
+  // message is dispatched inside the token context instead.
+  const dispatch = transport.onmessage;
+  if (dispatch) {
+    transport.onmessage = (message) => {
+      runWithTokenContext(context, () => dispatch(message));
+    };
+  }
+  logger.info('Viraly MCP server (stdio) ready');
 }
