@@ -66,6 +66,66 @@ export function metricToolLabel(name: string): string {
   return knownToolNames.has(name) ? name : 'unlisted';
 }
 
+/**
+ * The registry's tool names are lower snake case. A name outside that is never a tool, and since it becomes a path
+ * segment it is refused here, before any request (`..` would otherwise be normalised into another path).
+ */
+const TOOL_NAME = /^[a-z0-9_]{1,128}$/;
+
+/**
+ * Text the API cannot store: a NUL, or an unpaired UTF-16 surrogate (half of an emoji's escape). The API refuses both
+ * with a 400; refusing them here saves the round trip and names the argument.
+ * A valid surrogate pair (any emoji) is fine.
+ */
+function isStorableText(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const unit = value.charCodeAt(i);
+    if (unit === 0) return false;
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      i++;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The path of the first key or string in `value` that is not storable, or null when there is none. */
+export function findUnstorable(value: unknown, path = 'arguments', depth = 0): string | null {
+  if (typeof value === 'string') return isStorableText(value) ? null : path;
+  if (depth > 64 || value === null || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const found = findUnstorable(value[i], `${path}[${i}]`, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  for (const [key, inner] of Object.entries(value)) {
+    if (!isStorableText(key)) return `${path} (a key)`;
+    const found = findUnstorable(inner, `${path}.${key}`, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Why this call is refused before it reaches the API, or null when it may go. */
+export function refuseBeforeCall(name: unknown, args: unknown): string | null {
+  if (typeof name !== 'string' || !TOOL_NAME.test(name)) {
+    return 'There is no Viraly tool with that name. Tool names are lower case letters, digits and underscores; list the tools to see them.';
+  }
+  if (args !== undefined && (args === null || typeof args !== 'object' || Array.isArray(args))) {
+    return 'The tool arguments must be a JSON object.';
+  }
+  const unstorable = findUnstorable(args ?? {});
+  if (unstorable) {
+    return `${unstorable} holds a character Viraly cannot store: a NUL (\\u0000) or an unpaired surrogate (half of an emoji's escape, such as \\ud83d alone). Remove it and call the tool again.`;
+  }
+  return null;
+}
+
 export async function callRegistryTool(name: string, args: Record<string, unknown>): Promise<RegistryCallResult> {
   // The key is derived from the call, so a client that retries the same write after a dropped response does not
   // write twice; the API scopes it to this tenant.
@@ -133,6 +193,11 @@ export function registerAllTools(server: McpServer): void {
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
     const startedAt = process.hrtime.bigint();
     let status = 'ok';
+    const refusal = refuseBeforeCall(name, request.params.arguments);
+    if (refusal) {
+      toolCallCounter.inc({ tool: metricToolLabel(name), status: 'refused' });
+      return { isError: true, content: [{ type: 'text' as const, text: refusal }] };
+    }
     try {
       const result = await callRegistryTool(name, args);
       return { content: [{ type: 'text' as const, text: toMcpContent(result) }] };
