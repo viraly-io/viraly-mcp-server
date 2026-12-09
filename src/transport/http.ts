@@ -164,8 +164,11 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
   const handleMcpRequest = (req: Request, res: Response): void => {
     const accessToken = (req as AuthenticatedRequest).accessToken;
     const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, // stateless — let MCP SDK manage
+      sessionIdGenerator: undefined, // stateless: let the MCP SDK manage it
       enableJsonResponse: true,
+      // Defence in depth: the parser below always hands the transport a parsed body, so this bound is not normally
+      // reached. It keeps the transport's own limit at ours should that ever change (package.json allows any 1.x SDK).
+      maxRequestBodySize: MCP_BODY_LIMIT_BYTES,
     });
 
     const mcpServer = createMcpServer();
@@ -202,16 +205,23 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
     });
   };
 
-  // The body is parsed only once the bearer check has passed, so an anonymous caller (or one with a malformed token)
-  // gets the 401 challenge without the body being read, copied or parsed. It used to be an app-wide 4 MB parser ahead
-  // of every route, which let anyone make each invocation parse up to 4 MB of JSON before being refused.
+  // The body is parsed only after the bearer check, so a request without a token-shaped bearer gets the 401 challenge
+  // without its body being read, copied or parsed. It used to be an app-wide 4 MB parser ahead of every route, which
+  // let anyone make each invocation parse up to 4 MB of JSON before being refused.
+  //
+  // The check is on the token's SHAPE (`vat_` and URL-safe characters, see bearerAuthMiddleware), not its validity:
+  // validating it would cost an upstream call per request, and the API checks it on every tool call anyway. So a
+  // forged token of the right shape still reaches this parser. Against a deliberate attacker the gain is therefore
+  // the cap going from 4 MB to 1 MiB; what is refused unread is every request that does not even look like a token
+  // (the probing and stuck retry loops that make up most anonymous traffic).
   //
   // On Lambda the Function URL has already received the body by the time this code runs (it arrives inside the event,
   // up to Lambda's 6 MB payload limit), so what this saves there is the copy into a stream, the decode, the JSON parse
   // and everything after it. On a container it also means the bytes are discarded instead of buffered.
   //
-  // DELETE /mcp is not given a parser: in stateless mode the transport answers it without reading a body. POST must
-  // always run the parser, because a transport handed no parsed body reads the stream itself, with no limit at all.
+  // DELETE /mcp is not given a parser: in stateless mode the transport answers it without reading a body. POST always
+  // runs the parser, so the transport is always handed a parsed body and never reads the stream itself (where only
+  // its own bound, `maxRequestBodySize` above, would apply).
   const parseMcpBody = express.json({ limit: MCP_BODY_LIMIT_BYTES });
 
   app.post('/mcp', auth, parseMcpBody, handleMcpRequest);
@@ -252,7 +262,7 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
   });
 
   // ── Body parser errors ─────────────────────────────────────────────
-  // Only an authenticated POST /mcp reaches the parser, so only it can land here. Express's default handler would
+  // Only a POST /mcp with a token-shaped bearer reaches the parser, so only it can land here. Express's default handler would
   // answer an HTML page (with a stack trace outside production); an MCP client expects a JSON-RPC error.
   app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
     const parserError = asBodyParserError(err);
@@ -265,9 +275,11 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
     res.status(parserError.status).json({
       jsonrpc: '2.0',
       error: {
-        code: notJson ? -32700 : -32600,
+        // -32000 for a body too large, as the SDK transport answers its own 413, so a client sees one code whichever
+        // layer refuses it; -32700 is JSON-RPC's parse error; -32600 its invalid request.
+        code: tooLarge ? -32000 : notJson ? -32700 : -32600,
         message: tooLarge
-          ? 'Request body is larger than the 1 MiB limit'
+          ? `Request body is larger than the ${formatBytes(MCP_BODY_LIMIT_BYTES)} limit`
           : notJson
             ? 'Parse error: the request body is not valid JSON'
             : 'Invalid request body',
@@ -288,8 +300,23 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
  * requests; 401s are not logged): p50 300 bytes, p99 1.7 KB, p99.9 21.5 KB, largest organic request about 23.5 KB.
  * Every body above 30 KB in that window was one of our own probe scripts. 1 MiB is over 40 times the largest real
  * request.
+ *
+ * It applies to every request with a token-shaped bearer, forged or not: the check before the parser is on the
+ * token's shape only (see the note on `parseMcpBody`).
  */
 export const MCP_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/** `1048576` as "1 MiB", `1536` as "1.5 KiB": the limit as the error message states it. */
+function formatBytes(bytes: number): string {
+  const units = ['bytes', 'KiB', 'MiB', 'GiB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${Number(value.toFixed(2))} ${units[unit]}`;
+}
 
 /** The fields body-parser puts on the errors it raises (http-errors with a `type`), when `err` is one of them. */
 function asBodyParserError(err: unknown): { type: string; status: number } | undefined {

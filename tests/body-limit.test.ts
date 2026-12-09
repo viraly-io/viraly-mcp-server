@@ -7,8 +7,9 @@ import type { ServerConfig } from '../src/config.js';
 import { createHttpApp, MCP_BODY_LIMIT_BYTES } from '../src/transport/http.js';
 
 /**
- * Security program 2026-12-09: the bearer check runs before any request body is read or parsed, anonymous routes
- * take no body at all, and an authenticated body is capped at the API's own 1 MiB.
+ * Security program 2026-12-09: the bearer check (on the token's shape) runs before any request body is read or
+ * parsed, anonymous routes take no body at all, and a body behind a token-shaped bearer is capped at the API's own
+ * 1 MiB.
  *
  * Several tests send a body that is NOT valid JSON. Had the JSON parser run on it, the answer would be its 400; a 401
  * (or the 404 of a route that takes no body) is only possible when the body was never parsed.
@@ -143,6 +144,25 @@ describe('request bodies (security program 2026-12-09)', () => {
     });
   });
 
+  describe('a forged token of the right shape', () => {
+    // The check before the parser is on the token's shape, not its validity (validating would cost an upstream call
+    // per request). A forged `vat_` token therefore reaches the parser: what bounds it is the 1 MiB cap, refused on
+    // the declared size before the body is parsed (a parse would answer 400 to this body, which is not JSON).
+    it('gets the JSON 413 for a body over 1 MiB, not a parse', async () => {
+      const answer = await send('/mcp', {
+        headers: { ...MCP_HEADERS, Authorization: 'Bearer vat_forgedButWellShaped_0123456789' },
+        body: '['.repeat(MCP_BODY_LIMIT_BYTES + 1),
+      });
+      expect(answer.status).toBe(413);
+      expect(answer.contentType).toContain('application/json');
+      expect(JSON.parse(answer.text)).toEqual({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Request body is larger than the 1 MiB limit' },
+        id: null,
+      });
+    });
+  });
+
   describe('anonymous routes take no body', () => {
     it.each(['/health', '/.well-known/oauth-protected-resource', '/anything-else'])(
       'never parses a body sent to %s',
@@ -186,7 +206,7 @@ describe('request bodies (security program 2026-12-09)', () => {
       expect(answer.contentType).toContain('application/json');
       expect(JSON.parse(answer.text)).toEqual({
         jsonrpc: '2.0',
-        error: { code: -32600, message: 'Request body is larger than the 1 MiB limit' },
+        error: { code: -32000, message: 'Request body is larger than the 1 MiB limit' },
         id: null,
       });
     });
