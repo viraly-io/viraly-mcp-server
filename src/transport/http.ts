@@ -23,7 +23,8 @@ import { registerAllTools } from '../tools/registry.js';
  *                    MCP_METRICS_TOKEN; when unset, gate at the network
  *                    layer (WAF / SG).
  *   GET  /.well-known/oauth-protected-resource — RFC 9728 metadata, no auth
- *   POST /mcp      — MCP JSON-RPC, requires Bearer vat_*
+ *   POST /mcp      : MCP JSON-RPC, requires Bearer vat_*. The body is read only after
+ *                    the bearer check, and at most MCP_BODY_LIMIT_BYTES (1 MiB).
  *   GET  /mcp      : 405. See the note on the route below.
  *   DELETE /mcp    — session termination
  */
@@ -95,7 +96,9 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
       },
     }),
   );
-  app.use(express.json({ limit: '4mb' }));
+
+  // No app-wide body parser. The only route that takes a body is POST /mcp, and it parses its body itself, AFTER the
+  // bearer check (see `parseMcpBody` below). Every other route never reads one.
 
   if (config.corsAllowedOrigins.length > 0) {
     app.use(
@@ -161,8 +164,11 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
   const handleMcpRequest = (req: Request, res: Response): void => {
     const accessToken = (req as AuthenticatedRequest).accessToken;
     const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined, // stateless — let MCP SDK manage
+      sessionIdGenerator: undefined, // stateless: let the MCP SDK manage it
       enableJsonResponse: true,
+      // Defence in depth: the parser below always hands the transport a parsed body, so this bound is not normally
+      // reached. It keeps the transport's own limit at ours should that ever change (package.json allows any 1.x SDK).
+      maxRequestBodySize: MCP_BODY_LIMIT_BYTES,
     });
 
     const mcpServer = createMcpServer();
@@ -199,7 +205,26 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
     });
   };
 
-  app.post('/mcp', auth, handleMcpRequest);
+  // The body is parsed only after the bearer check, so a request without a token-shaped bearer gets the 401 challenge
+  // without its body being read, copied or parsed. It used to be an app-wide 4 MB parser ahead of every route, which
+  // let anyone make each invocation parse up to 4 MB of JSON before being refused.
+  //
+  // The check is on the token's SHAPE (`vat_` and URL-safe characters, see bearerAuthMiddleware), not its validity:
+  // validating it would cost an upstream call per request, and the API checks it on every tool call anyway. So a
+  // forged token of the right shape still reaches this parser. Against a deliberate attacker the gain is therefore
+  // the cap going from 4 MB to 1 MiB; what is refused unread is every request that does not even look like a token
+  // (the probing and stuck retry loops that make up most anonymous traffic).
+  //
+  // On Lambda the Function URL has already received the body by the time this code runs (it arrives inside the event,
+  // up to Lambda's 6 MB payload limit), so what this saves there is the copy into a stream, the decode, the JSON parse
+  // and everything after it. On a container it also means the bytes are discarded instead of buffered.
+  //
+  // DELETE /mcp is not given a parser: in stateless mode the transport answers it without reading a body. POST always
+  // runs the parser, so the transport is always handed a parsed body and never reads the stream itself (where only
+  // its own bound, `maxRequestBodySize` above, would apply).
+  const parseMcpBody = express.json({ limit: MCP_BODY_LIMIT_BYTES });
+
+  app.post('/mcp', auth, parseMcpBody, handleMcpRequest);
   app.delete('/mcp', auth, handleMcpRequest);
 
   // GET /mcp is the Streamable HTTP "standalone SSE stream", used only for
@@ -236,7 +261,69 @@ export function createHttpApp(config: ServerConfig, logger: Logger): Express {
     res.status(404).json({ error: 'not_found' });
   });
 
+  // ── Body parser errors ─────────────────────────────────────────────
+  // Only a POST /mcp with a token-shaped bearer reaches the parser, so only it can land here. Express's default handler would
+  // answer an HTML page (with a stack trace outside production); an MCP client expects a JSON-RPC error.
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    const parserError = asBodyParserError(err);
+    if (!parserError || res.headersSent) {
+      next(err);
+      return;
+    }
+    const tooLarge = parserError.type === 'entity.too.large';
+    const notJson = parserError.type === 'entity.parse.failed';
+    res.status(parserError.status).json({
+      jsonrpc: '2.0',
+      error: {
+        // -32000 for a body too large, as the SDK transport answers its own 413, so a client sees one code whichever
+        // layer refuses it; -32700 is JSON-RPC's parse error; -32600 its invalid request.
+        code: tooLarge ? -32000 : notJson ? -32700 : -32600,
+        message: tooLarge
+          ? `Request body is larger than the ${formatBytes(MCP_BODY_LIMIT_BYTES)} limit`
+          : notJson
+            ? 'Parse error: the request body is not valid JSON'
+            : 'Invalid request body',
+      },
+      id: null,
+    });
+  });
+
   return app;
+}
+
+/**
+ * Largest POST /mcp body accepted, 1 MiB.
+ *
+ * Why this value: every tool call is forwarded to the Viraly API, whose nginx and Kestrel refuse any body over 1 MiB
+ * (viraly-api fix 06, 2026-12-09), so a larger call could never succeed anyway; this refuses it before the work
+ * instead of after. Measured over the 90 days of production logs to 2026-12-09 (123,086 authenticated POST /mcp
+ * requests; 401s are not logged): p50 300 bytes, p99 1.7 KB, p99.9 21.5 KB, largest organic request about 23.5 KB.
+ * Every body above 30 KB in that window was one of our own probe scripts. 1 MiB is over 40 times the largest real
+ * request.
+ *
+ * It applies to every request with a token-shaped bearer, forged or not: the check before the parser is on the
+ * token's shape only (see the note on `parseMcpBody`).
+ */
+export const MCP_BODY_LIMIT_BYTES = 1024 * 1024;
+
+/** `1048576` as "1 MiB", `1536` as "1.5 KiB": the limit as the error message states it. */
+function formatBytes(bytes: number): string {
+  const units = ['bytes', 'KiB', 'MiB', 'GiB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${Number(value.toFixed(2))} ${units[unit]}`;
+}
+
+/** The fields body-parser puts on the errors it raises (http-errors with a `type`), when `err` is one of them. */
+function asBodyParserError(err: unknown): { type: string; status: number } | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const { type, status } = err as { type?: unknown; status?: unknown };
+  if (typeof type !== 'string' || typeof status !== 'number' || status < 400 || status > 499) return undefined;
+  return { type, status };
 }
 
 /**
