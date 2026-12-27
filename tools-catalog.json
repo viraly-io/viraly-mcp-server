@@ -188,7 +188,7 @@
     "module": "media",
     "risk": "AlwaysAsk",
     "scope": "media:write",
-    "description": "Deletes a file from the media library and its stored copies. Refused while the file is used by a post (remove it from those posts first) and while it is still uploading or processing. One file per call (the app's bulk delete has no tool). There is no undo. In Copilot the member confirms every time. Over MCP no card is shown, so confirm with the person first.",
+    "description": "Deletes a file from the media library and its stored copies. A file still used by a post, comment or idea leaves the library but stays where it is used (its copies are deleted once nothing uses it). Refused while the file is still uploading or processing. One file per call (the app's bulk delete has no tool). There is no undo. In Copilot the member confirms every time. Over MCP no card is shown, so confirm with the person first.",
     "undoable": false
   },
   {
@@ -964,7 +964,7 @@
     "module": "media",
     "risk": "ReversibleWrite",
     "scope": "media:write",
-    "description": "Adds a file to the active social set's media library from a public link straight to an image or video: the server downloads and measures it while the call waits, then files it in the collection (the app's library imports a link in the background instead; import_media does it that way). A download that fails, breaks off or is refused leaves no file. A photo comes back Completed (ready to post) within a few seconds; a video comes back Uploading or Processing and get_media says when it is ready. Each call adds a new file, also for a link added before; only a retry of the same tool call returns the first file. Alt text over 500 characters or a name over 255 is refused before anything is downloaded. In Copilot undo removes the file once it is no longer uploading or processing. Over MCP a retry is a request with the same Idempotency-Key header, which returns the first file; the same key with other arguments is refused (409). Over MCP there is no card and no undo.",
+    "description": "Adds a file to the active social set's media library from a public link straight to an image or video: the server fetches it in the background and the call waits up to 30 s for the result, then files it in the collection (the app's library imports a link the same way; import_media returns at once instead of waiting). A download that fails, breaks off or is refused leaves no file. A photo comes back Completed (ready to post) within a few seconds; a video comes back Uploading or Processing and get_media says when it is ready. Each call adds a new file, also for a link added before; only a retry of the same tool call returns the first file. Alt text over 500 characters or a name over 255 is refused before anything is downloaded. In Copilot undo removes the file once it is no longer uploading or processing. Over MCP a retry is a request with the same Idempotency-Key header, which returns the first file; the same key with other arguments is refused (409). Over MCP there is no card and no undo.",
     "undoable": true
   },
   {
